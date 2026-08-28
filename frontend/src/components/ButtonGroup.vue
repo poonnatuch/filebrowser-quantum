@@ -1,6 +1,6 @@
 <template>
-  <div @click="preventDefaults" class="button-group">
-    <button type="button" v-if="isDisabled" disabled>
+  <div @click="preventDefaults" class="button-group border-radius">
+    <button v-if="isDisabled && buttons.length === 0" type="button" disabled>
       {{ disableMessage }}
     </button>
     <template v-else>
@@ -9,7 +9,8 @@
         type="button"
         :key="index"
         class="clickable"
-        :class="{ active: activeButton === index }"
+        :class="{ active: !actionMode && activeButton === index }"
+        :disabled="isDisabled"
         @click="setActiveButton(index, btn.value)"
       >
         {{ btn.label }}
@@ -37,6 +38,11 @@ export default {
       type: String,
       default: "",
     },
+    /** When true, clicks always emit button-clicked (no toggle/active selection). */
+    actionMode: {
+      type: Boolean,
+      default: false,
+    },
   },
   data() {
     return {
@@ -49,6 +55,13 @@ export default {
       e.stopPropagation();
     },
     setActiveButton(index, value) {
+      if (this.isDisabled) {
+        return;
+      }
+      if (this.actionMode) {
+        this.$emit("button-clicked", value);
+        return;
+      }
       if (value === "type:folder" && this.activeButton !== index) {
         this.$emit("disableAll");
       }
@@ -79,6 +92,10 @@ export default {
     initialActive: {
       immediate: true,
       handler(newVal) {
+        if (this.actionMode) {
+          this.activeButton = null;
+          return;
+        }
         // Find the button whose value matches initialActive
         const initialIndex = this.buttons.findIndex((btn) => btn.value === newVal);
         this.activeButton = initialIndex !== -1 ? initialIndex : null; // Set to matching button index or null
@@ -90,26 +107,29 @@ export default {
 
 <style scoped>
 .button-group {
+  box-sizing: border-box;
   margin: 1em;
   display: flex;
   flex-wrap: wrap;
-  border: 1px solid #ccc;
-  border-top:none;
-  border-radius: 1em;
+  width: 100%;
+  max-width: 100%;
+  border: var(--borderWidth) solid var(--surfaceSecondary);
+  box-shadow: var(--surfaceElevationShadow);
   overflow: hidden;
+  background-color: var(--background);
 }
 
 button {
   cursor: pointer;
-  flex: 1;
+  flex: 1 1 auto;
+  min-width: 0;
   height: 3em;
   padding: 8px 16px;
   border: none;
-  background: #f5f5f5;
+  background: var(--background);
+  color: var(--textPrimary);
   transition: background-color 0.3s;
-  /* Add borders */
-  border-right: 1px solid #ccc;
-  border-top: 1px solid #ccc;
+  border-right: var(--borderWidth) solid var(--surfaceSecondary);
 }
 
 .button-group > button:last-child {
@@ -118,6 +138,8 @@ button {
 
 button:disabled {
   cursor: not-allowed !important;
+  color: var(--textSecondary);
+  opacity: 0.75;
 }
 
 button.active {

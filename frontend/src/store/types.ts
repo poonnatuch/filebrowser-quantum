@@ -1,12 +1,26 @@
 // Store type definitions
 
+export interface FileListItem {
+  name: string;
+  path: string;
+  size?: number;
+  type?: string;
+  source?: string;
+  modified?: string;
+  hasPreview?: boolean;
+  viewToken?: string;
+  isShared?: boolean;
+  pinned?: boolean;
+  hidden?: boolean;
+}
+
 export interface ReqObject {
   // Base properties always present
   sorting: {
     by: string;
     asc: boolean;
   };
-  items: unknown[];
+  items: FileListItem[];
   numDirs: number;
   numFiles: number;
 
@@ -20,9 +34,14 @@ export interface ReqObject {
   modified?: string;
   hasPreview?: boolean;
   subtitles?: unknown[];
+  viewToken?: string;
+  parentDirItems?: FileListItem[];
+  onlyOfficeId?: string;
+  hasUpdate?: boolean;
+  metadata?: unknown;
 
   // Directory listing properties
-  listing?: unknown[];
+  listing?: FileListItem[];
 }
 
 export interface ShareInfoObject {
@@ -38,6 +57,103 @@ export interface ShareInfoObject {
   shareType: string;
   title: string;
   description: string;
+  viewMode?: string;
+  singleFileShare?: boolean;
+  disableFileViewer?: boolean;
+  allowModify?: boolean;
+  allowCreate?: boolean;
+  allowDelete?: boolean;
+  disableDownload?: boolean;
+  showHidden?: boolean;
+}
+
+export interface Permissions {
+  share?: boolean;
+  modify?: boolean;
+  create?: boolean;
+  delete?: boolean;
+  download?: boolean;
+  admin?: boolean;
+  api?: boolean;
+  archive?: boolean;
+  realtime?: boolean;
+}
+
+export interface DisplayPreference {
+  viewMode?: string;
+  sorting?: {
+    by: string;
+    asc: boolean;
+  };
+}
+
+export interface SidebarLink {
+  category?: string;
+  sourceName?: string;
+  [key: string]: unknown;
+}
+
+export interface Prompt {
+  id?: number;
+  name?: string;
+  parentId?: number;
+  pinned?: boolean;
+  confirm?: unknown;
+  action?: unknown;
+  props?: Record<string, unknown>;
+  discard?: unknown;
+  cancel?: unknown;
+}
+
+export interface SourceInfo {
+  pathPrefix?: string;
+  used: number;
+  total: number;
+  usedAlt: number;
+  usedPercentage: number;
+  status: string;
+  name: string;
+  files: number;
+  folders: number;
+  lastIndex: number;
+  quickScanDurationSeconds: number;
+  fullScanDurationSeconds: number;
+  complexity: number;
+  scanners: unknown[];
+  readOnly: boolean;
+  private: boolean;
+}
+
+/** Raw shape of a single source entry as sent by /api/settings/sources or SSE updates. */
+export interface SourceInfoUpdate {
+  used?: number;
+  total?: number;
+  usedAlt?: number;
+  status?: string;
+  name?: string;
+  numFiles?: number;
+  numDirs?: number;
+  lastIndexedUnixTime?: number;
+  quickScanDurationSeconds?: number;
+  fullScanDurationSeconds?: number;
+  complexity?: number;
+  scanners?: unknown[];
+  readOnly?: boolean;
+  private?: boolean;
+}
+
+export interface SourceFilePermissions {
+  view: boolean;
+  download: boolean;
+  modify: boolean;
+  create: boolean;
+  delete: boolean;
+}
+
+export interface UserScope {
+  name: string;
+  scope: string;
+  permissions?: SourceFilePermissions;
 }
 
 export interface UserObject {
@@ -48,7 +164,10 @@ export interface UserObject {
     models: boolean;
     popup: boolean;
     autoplayMedia?: boolean;
-    defaultMediaPlayer?: boolean;
+    office?: boolean;
+    folder?: boolean;
+    motionVideoPreview?: boolean;
+    disableHideSidebar?: boolean;
   };
   loginType: string;
   username: string;
@@ -61,20 +180,24 @@ export interface UserObject {
   locale: string;
   viewMode: string;
   showHidden: boolean;
-  scopes: unknown[];
-  permissions: unknown;
+  scopes: UserScope[];
+  permissions: Permissions;
   darkMode: boolean;
   disableSettings: boolean;
   debugOffice: boolean;
   preferEditorForMarkdown: boolean;
   showCopyPath?: boolean;
+  hideFileExt?: string;
+  themeColor?: string;
+  sidebarLinks?: SidebarLink[];
   profile: {
     username: string;
     email: string;
     avatarUrl: string;
   };
   // Optional properties that may be added dynamically
-  disableViewingExt?: string[];
+  disableViewingExt?: string;
+  disableOnlyOfficeExt?: string;
   displayNames?: string[];
   id?: number;
   password?: string;
@@ -121,6 +244,7 @@ export interface StoreState {
     name: string;
     source: string;
     path: string;
+    isShare?: boolean;
   };
   contextMenuHasItems: boolean;
   deletedItem: boolean;
@@ -132,6 +256,11 @@ export interface StoreState {
   isSearchActive: boolean;
   showSidebar: boolean;
   displayPreferences: unknown;
+  enforcedUserDefaults: {
+    listing?: {
+      viewMode?: string;
+    };
+  };
   usages: unknown;
   editor: unknown;
   editorDirty: boolean;
@@ -145,14 +274,24 @@ export interface StoreState {
     url?: string;
     modified?: string;
     type?: "3d";
-    fbdata?: { name: string; path: string; source: string; size?: number; type: string };
+    fbdata?: {
+      name: string;
+      path: string;
+      source: string;
+      size?: number;
+      type: string;
+      viewToken?: string;
+      parentDirItems?: FileListItem[];
+    };
   } | null;
   shareInfo: ShareInfoObject;
+  seenUpdate?: string | null;
   sources: {
     current: string;
     count: number;
     hasSourceInfo: boolean;
-    info: unknown;
+    info: Record<string, SourceInfo>;
+    defaultSource?: string;
   };
   user: UserObject;
   req: ReqObject;
@@ -168,21 +307,23 @@ export interface StoreState {
   clipboard: {
     key: string;
     items: unknown[];
+    path?: string;
   };
   sharePassword: string;
-  loading: unknown[];
+  loading: Record<string, unknown>;
   reload: boolean;
-  selected: unknown[];
+  selected: (number | FileListItem)[];
   lastSelectedIndex: number | null;
   multiple: boolean;
   upload: {
-    uploads: unknown;
+    uploads: Record<string, { id: string | number; type: string; file: { name: string; type: string; size?: number } }>;
     queue: unknown[];
-    progress: unknown[];
-    sizes: unknown[];
+    progress: number[];
+    sizes: number[];
     isUploading: boolean;
   };
-  prompts: unknown[];
+  prompts: Prompt[];
+  promptIdCounter: number;
   show: unknown;
   showConfirm: unknown;
   route: RouteObject;
@@ -208,16 +349,21 @@ export interface StoreState {
     nextLink: string;
     previousRaw: string;
     nextRaw: string;
-    timeout: unknown;
+    timeout: ReturnType<typeof setTimeout> | null;
     enabled: boolean;
     isTransitioning: boolean;
-    transitionStartTime: unknown;
+    transitionStartTime: number | null;
+    gestureHint: 'previous' | 'next' | 'close' | null;
+    gestureHintCommitReady: boolean;
+    gestureHintFlashClose: boolean;
   };
   playbackQueue: {
     queue: unknown[];
     currentIndex: number;
-    mode: string;
+    mode: 'sequential' | 'shuffle';
     isPlaying: boolean;
+    loop: 'off' | 'all' | 'single';
+    shouldTogglePlayPause?: boolean;
   };
   notificationHistory: unknown[];
   sidebar: {

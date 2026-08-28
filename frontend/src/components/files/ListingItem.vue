@@ -44,7 +44,15 @@
         :source="source"
         :size="size"
         :isShared="isShared"
+        :viewToken="viewToken"
       />
+      <button
+        v-if="quickDownloadEnabled && galleryView"
+        type="button"
+        class="material-symbols overlay-icon overlay-icon--bottom clickable"
+        aria-label="Download"
+        @click.stop.prevent="downloadFile"
+      >file_download</button> <!-- eslint-disable-line @intlify/vue-i18n/no-raw-text -->
     </div>
 
     <div class="text">
@@ -67,7 +75,7 @@
 
     <Icon
       @click.stop="downloadFile"
-      v-if="quickDownloadEnabled"
+      v-if="quickDownloadEnabled && !galleryView"
       :filename="name"
       :hasPreview="hasPreview"
       mimetype="file_download"
@@ -117,7 +125,15 @@
         :source="source"
         :size="size"
         :isShared="isShared"
+        :viewToken="viewToken"
       />
+      <button
+        v-if="quickDownloadEnabled && galleryView"
+        type="button"
+        class="material-symbols overlay-icon overlay-icon--bottom clickable"
+        aria-label="Download"
+        @click.stop.prevent="downloadFile"
+      >file_download</button> <!-- eslint-disable-line @intlify/vue-i18n/no-raw-text -->
     </div>
 
     <div class="text">
@@ -142,9 +158,10 @@
 import { globalVars } from "@/utils/constants";
 import downloadFiles from "@/utils/download";
 import { getHumanReadableFilesize } from "@/utils/filesizes";
+import { formatDuration } from "@/utils/files.js";
 import { getObjectProperty } from '@/utils/object.js';
 import { resourcesApi } from "@/api";
-import * as upload from "@/utils/upload";
+import { checkConflict } from "@/utils/upload";
 import { state, getters, mutations } from "@/store"; // Import your custom store
 import { url } from "@/utils";
 import { notify } from "@/notify";
@@ -223,6 +240,10 @@ export default {
       type: Boolean,
       default: false,
     },
+    viewToken: {
+      type: String,
+      default: "",
+    },
   },
   computed: {
     displayName() {
@@ -234,9 +255,9 @@ export default {
     },
     quickDownloadEnabled() {
       if (getters.isShare()) {
-        return state.shareInfo?.quickDownload && !this.galleryView;
+        return state.shareInfo?.quickDownload;
       }
-      return state.user?.quickDownload && !this.galleryView;
+      return state.user?.quickDownload;
     },
     quickDownloadPlaceholder() {
       if (getters.isShare()) {
@@ -273,7 +294,10 @@ export default {
       return state.selected.indexOf(this.index) !== -1;
     },
     isDraggable() {
-      return this.readOnly === undefined && state.user.permissions?.modify || state.shareInfo.allowCreate;
+      return (
+        (this.readOnly === undefined && getters.sourcePermissions(this.source).modify)
+        || state.shareInfo.allowCreate
+      );
     },
     canDrop() {
       if (!this.isDir) return false;
@@ -337,17 +361,7 @@ export default {
       return getters.getTime(this.modified);
     },
     formattedDuration() {
-      if (!this.metadata?.duration) {
-        return "";
-      }
-      const seconds = this.metadata.duration;
-      const hours = Math.floor(seconds / 3600);
-      const minutes = Math.floor((seconds % 3600) / 60);
-      const secs = Math.floor(seconds % 60);
-      if (hours > 0) {
-        return `${hours}:${minutes.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
-      }
-      return `${minutes}:${secs.toString().padStart(2, '0')}`;
+      return formatDuration(this.metadata?.duration);
     },
     isListMode() {
       const mode = getters.viewMode();
@@ -597,7 +611,7 @@ export default {
         }
       }
       const response = await checkAction();
-      const conflict = upload.checkConflict(items, response?.items || [] );
+      const conflict = checkConflict(items, response?.items || [] );
 
       /**
        * @param {boolean} overwrite
@@ -762,6 +776,15 @@ export default {
             mutations.resetSelected();
             mutations.addSelected(this.index);
             mutations.setLastSelectedIndex(this.index);
+            return;
+          }
+
+          // Single-select: clicking the only selected item again should deselect it.
+          // ListingView's clickClear only runs when the click target is a child element,
+          // but list/compact rows are full-width <a> tags so clicks often hit the anchor directly.
+          mutations.resetSelected();
+          if (event.currentTarget instanceof HTMLElement) {
+            event.currentTarget.blur();
           }
           return;
         }
@@ -868,6 +891,7 @@ export default {
 }
 
 .half-selected {
+  border-width: var(--borderWidth) !important;
   border-color: var(--primaryColor) !important;
   border-style: solid !important;
 }

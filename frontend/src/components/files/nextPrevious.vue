@@ -98,7 +98,13 @@ import throttle from "@/utils/throttle";
 import { previewViews } from "@/utils/constants";
 import { url } from "@/utils";
 import { resourcesApi } from "@/api";
-import { replaceRouteForPlaybackQueueStep } from "@/utils/previewPlaybackQueueNav.js";
+import { navigatePlaybackQueue } from "@/utils/playbackQueue.js";
+import {
+  isInLeftNavHoverZone,
+  isInLeftNavTapZone,
+  isInRightNavHoverZone,
+  isInRightNavTapZone,
+} from "@/utils/navigationEdgeZones.js";
 
 export default {
   name: "NextPrevious",
@@ -166,8 +172,10 @@ export default {
       );
     },
     autoShowNavForMediaPreview() {
-      const pt = getters.previewType();
-      return pt === 'image' || pt === 'video';
+      return getters.previewType() === 'video';
+    },
+    isImagePreview() {
+      return getters.previewType() === 'image';
     },
     /** Close mirrors swipe-down dismiss only (not with prev/next on load or edge hover). */
     showCloseNavChrome() {
@@ -477,24 +485,32 @@ export default {
       });
     },
     showInitialNavigation() {
-      // Show navigation initially for 3 seconds when navigation is set up
-      if (this.enabled && (this.hasPrevious || this.hasNext || this.autoShowNavForMediaPreview)) {
-        mutations.setNavigationShow(true);
-
-        mutations.clearNavigationTimeout();
-        if (this.navigationTimeout) {
-          clearTimeout(this.navigationTimeout);
-          this.navigationTimeout = null;
-        }
-
-        this.navigationTimeout = setTimeout(() => {
-          if (!this.hoverNav) {
-            mutations.setNavigationShow(false);
-          }
-          this.navigationTimeout = null;
-        }, 3000);
-        mutations.setNavigationTimeout(this.navigationTimeout);
+      if (!this.enabled) {
+        return;
       }
+      if (!(this.hasPrevious || this.hasNext || this.autoShowNavForMediaPreview || this.isImagePreview)) {
+        return;
+      }
+
+      mutations.clearNavigationTimeout();
+      if (this.navigationTimeout) {
+        clearTimeout(this.navigationTimeout);
+        this.navigationTimeout = null;
+      }
+
+      if (this.isImagePreview) {
+        mutations.showNavigationChromePersistent();
+        return;
+      }
+
+      mutations.setNavigationShow(true);
+      this.navigationTimeout = setTimeout(() => {
+        if (!this.hoverNav) {
+          mutations.setNavigationShow(false);
+        }
+        this.navigationTimeout = null;
+      }, 3000);
+      mutations.setNavigationTimeout(this.navigationTimeout);
     },
     async handleClosePreviewClick() {
       if (!(await this.checkForUnsavedChanges())) {
@@ -527,10 +543,10 @@ export default {
 
         // Set transitioning state - keeps old req visible until new one loads
         // Editor and other components check isTransitioning to prevent saves
-        mutations.setNavigationTransitioning(true);
         if (this.isMediaQueueMode) {
-          replaceRouteForPlaybackQueueStep(this.$router, -1);
+          navigatePlaybackQueue(-1);
         } else {
+          mutations.setNavigationTransitioning(true);
           this.$router.replace({ path: state.navigation.previousLink });
         }
       }
@@ -546,11 +562,10 @@ export default {
 
         // Set transitioning state - keeps old req visible until new one loads
         // Editor and other components check isTransitioning to prevent saves
-        mutations.setNavigationTransitioning(true);
-
         if (this.isMediaQueueMode) {
-          replaceRouteForPlaybackQueueStep(this.$router, 1);
+          navigatePlaybackQueue(1);
         } else {
+          mutations.setNavigationTransitioning(true);
           this.$router.replace({ path: state.navigation.nextLink });
         }
       }
@@ -561,8 +576,8 @@ export default {
         return;
       }
 
-      // If we're in plyr, don't handle arrow keys to use fast-forward/rewind shortcuts, even if the media is paused.
-      if (this.isMediaFile) {
+      // If we're in plyr, only handle arrow keys if Ctrl is pressed
+      if (this.isMediaFile && !event.ctrlKey || event.repeat) {
         return;
       }
       // If we're in the editor, don't handle arrow keys to avoid change of file mistakenly.
@@ -625,38 +640,16 @@ export default {
       }
     },
     isClickInLeftZone(event) {
-      const emSize = parseFloat(getComputedStyle(document.documentElement).fontSize);
-      const zoneWidth = 3 * emSize; // 3em in pixels
-      const sidebarOffset = this.moveWithSidebar ? (this.sidebarWidth * emSize) : 0;
-
-      return event.clientX >= sidebarOffset && event.clientX <= (sidebarOffset + zoneWidth);
+      return isInLeftNavTapZone(event.clientX, {
+        moveWithSidebar: this.moveWithSidebar,
+        sidebarWidthEm: this.sidebarWidth,
+      });
     },
     isClickInRightZone(event) {
-      const viewportWidth = window.innerWidth;
-      const emSize = parseFloat(getComputedStyle(document.documentElement).fontSize);
-      const zoneWidth = 3 * emSize; // 3em in pixels
-
-      return event.clientX >= (viewportWidth - zoneWidth) && event.clientX <= viewportWidth;
+      return isInRightNavTapZone(event.clientX);
     },
     showNavigation() {
-      mutations.setNavigationShow(true);
-      mutations.clearNavigationTimeout();
-
-      // Clear our local timeout too
-      if (this.navigationTimeout) {
-        clearTimeout(this.navigationTimeout);
-        this.navigationTimeout = null;
-      }
-
-      this.navigationTimeout = setTimeout(() => {
-        if (!this.hoverNav) {
-          mutations.setNavigationShow(false);
-        }
-        mutations.clearNavigationTimeout();
-        this.navigationTimeout = null;
-      }, 3000); // Show for 3 seconds
-
-      mutations.setNavigationTimeout(this.navigationTimeout);
+      mutations.peekNavigationChrome();
     },
     toggleNavigation: throttle(function () {
       if (!this.enabled) {
@@ -973,26 +966,25 @@ export default {
       // Check if mouse is in the nav zone areas to show navigation buttons
       if (!this.enabled) return;
 
-      const emSize = parseFloat(getComputedStyle(document.documentElement).fontSize);
-      const zoneWidth = 5 * emSize; // 5em in pixels
+      const opts = {
+        moveWithSidebar: this.moveWithSidebar,
+        sidebarWidthEm: this.sidebarWidth,
+      };
 
-      // Check left zone
-      const sidebarOffset = this.moveWithSidebar ? (this.sidebarWidth * emSize) : 0; // Account for sidebar
-      if (this.hasPrevious && event.clientX >= sidebarOffset && event.clientX <= (sidebarOffset + zoneWidth)) {
+      if (this.hasPrevious && isInLeftNavHoverZone(event.clientX, opts)) {
         const viewportHeight = window.innerHeight;
-        const zoneTop = viewportHeight * 0.25; // 25% from top
-        const zoneBottom = viewportHeight * 0.75; // 25% from bottom (75% of height)
+        const zoneTop = viewportHeight * 0.25;
+        const zoneBottom = viewportHeight * 0.75;
 
         if (event.clientY >= zoneTop && event.clientY <= zoneBottom) {
           this.toggleNavigation();
         }
       }
 
-      // Check right zone
-      if (this.hasNext && event.clientX >= window.innerWidth - zoneWidth) {
+      if (this.hasNext && isInRightNavHoverZone(event.clientX)) {
         const viewportHeight = window.innerHeight;
-        const zoneTop = viewportHeight * 0.25; // 25% from top
-        const zoneBottom = viewportHeight * 0.75; // 25% from bottom (75% of height)
+        const zoneTop = viewportHeight * 0.25;
+        const zoneBottom = viewportHeight * 0.75;
 
         if (event.clientY >= zoneTop && event.clientY <= zoneBottom) {
           this.toggleNavigation();
@@ -1027,7 +1019,7 @@ export default {
   transform: translateY(-50%);
   width: 50px;
   height: 50px;
-  border: none;
+  border: var(--borderWidth) solid var(--divider);
   border-radius: 50%;
   background: var(--background);
   color: var(--textPrimary);

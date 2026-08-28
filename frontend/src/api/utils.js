@@ -1,8 +1,21 @@
 import i18n from "@/i18n";
 import { state } from "@/store";
-import { renew } from "@/utils/auth";
 
-export async function fetchURL(url, opts, auth = true) {
+const defaultRequestTimeoutMs = 5000;
+
+export function requestTimeoutSignal(ms = defaultRequestTimeoutMs) {
+  if (typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function") {
+    return AbortSignal.timeout(ms);
+  }
+
+  const controller = new AbortController();
+  setTimeout(() => {
+    controller.abort(new DOMException("The operation timed out.", "TimeoutError"));
+  }, ms);
+  return controller.signal;
+}
+
+export async function fetchURL(url, opts, _auth = true) {
   opts = opts || {};
   opts.headers = opts.headers || {};
 
@@ -20,17 +33,17 @@ export async function fetchURL(url, opts, auth = true) {
     });
   } catch (e) {
     let message = e.message;
-    if (e instanceof TypeError && e.message === "Failed to fetch") {
+    if (e?.name === "TimeoutError" || e?.name === "AbortError") {
+      message = i18n.global.t("errors.requestTimedOut");
+    } else if (e instanceof TypeError && e.message === "Failed to fetch") {
       message = i18n.global.t("errors.failedToConnectToServer");
     }
     const error = new Error(message);
+    error.name = e?.name || error.name;
     throw error;
   }
 
-  if (auth && res.headers.get("X-Renew-Token") === "true") {
-    // Cookie is automatically sent, no need to pass JWT from state
-    await renew();
-  }
+  // Session JWT renew is handled by utils/auth session keep-alive (not per-request headers).
 
   if (res.status < 200 || res.status > 299) {
     const error = new Error(await res.text());
@@ -42,6 +55,14 @@ export async function fetchURL(url, opts, auth = true) {
 }
 
 export async function fetchJSON(url, opts) {
+  opts = opts || {};
+  if (opts.body && !opts.headers?.["Content-Type"] && !opts.headers?.["content-type"]) {
+    opts.headers = {
+      "Content-Type": "application/json",
+      ...opts.headers,
+    };
+  }
+
   const res = await fetchURL(url, opts);
   if (res.status < 300) {
     return res.json();

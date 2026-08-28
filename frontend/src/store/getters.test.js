@@ -1,9 +1,63 @@
-import { beforeEach, describe, expect, it } from "vitest";
-// Import the real getters implementation directly (the global test setup mocks the
-// "@/store" barrel, so `getters` is not exported from there). getters.js binds to
-// the same mocked `state` singleton we mutate below.
-import { getters } from "@/store/getters.js";
-import { state } from "@/store";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+// getters.ts binds `state` from "@/store/state" directly (not the "@/store" barrel
+// that tests/mocks/setup.js stubs), so this test imports and mutates that same
+// singleton. Constants are mocked here because the global setup stub only carries
+// baseURL, while getters.ts and the module graph it pulls in need the full shape.
+vi.mock("@/utils/constants", () => {
+  return {
+    globalVars: {
+      baseURL: "/files/",
+      name: "Test App",
+      mediaAvailable: true,
+      muPdfAvailable: true,
+      onlyOfficeUrl: "",
+      recaptcha: false,
+      recaptchaKey: "",
+      darkMode: false,
+      oidcAvailable: false,
+      passwordAvailable: true,
+      externalUrl: "",
+      minSearchLength: 1,
+      disableNavButtons: false,
+      userSelectableThemes: {},
+      enableThumbs: true,
+      noAuth: false,
+      signup: false,
+      version: "test",
+      commitSHA: "test",
+      disableExternal: false,
+      externalLinks: [],
+      updateAvailable: "",
+    },
+    shareInfo: {
+      isShare: false,
+      disableThumbnails: false,
+      hash: "",
+      enforceDarkLightMode: "",
+      disableSidebar: false,
+      isValid: true,
+    },
+    previewViews: [
+      "preview",
+      "markdownViewer",
+      "epubViewer",
+      "docViewer",
+      "onlyOfficeEditor",
+      "editor",
+      "loading",
+      "threeJsViewer",
+    ],
+    tools: () => [],
+    getIconClass: () => "",
+    logoURL: "test-logo.png",
+    origin: "http://localhost",
+    settings: [],
+  };
+});
+
+import { getters } from "@/store/getters";
+import { state } from "@/store/state";
 
 // Regression: a PDF must open in the PDF preview (iframe), never the text editor,
 // even when the backend included a `content` field for it. Some ASCII-heavy PDFs
@@ -11,8 +65,8 @@ import { state } from "@/store";
 // editor by the generic `'content' in req -> editor` fallback.
 describe("getters.currentView PDF routing", () => {
   beforeEach(() => {
-    state.navigation = { isTransitioning: false };
-    state.user = { username: "tester", disableViewingExt: "" };
+    state.navigation = { ...state.navigation, isTransitioning: false };
+    state.user = { ...state.user, username: "tester", disableViewingExt: "" };
     state.route = { path: "/files/report.pdf" };
   });
 

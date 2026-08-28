@@ -30,6 +30,7 @@
       type="button"
       v-if="canCreateFolder && showNewDirInput"
       class="button button--flat"
+      :disabled="isLoading"
       @click="cancelNewDir"
       :aria-label="$t('general.cancel')"
       :title="$t('general.cancel')"
@@ -40,6 +41,7 @@
       type="button"
       v-if="canCreateFolder && !showNewDirInput"
       class="button button--flat"
+      :disabled="isLoading"
       @click="createNewDir"
       :aria-label="$t('files.newFolder')"
       :title="$t('files.newFolder')"
@@ -47,10 +49,11 @@
       <span>{{ $t("files.newFolder") }}</span>
     </button>
     <input v-if="showNewDirInput" ref="newDirInput" class="input new-dir-input" :class="{ 'form-invalid': !isDirNameValid }"
-    v-model.trim="newDirName" :placeholder="$t('prompts.newDirMessage')" @keydown.enter="handleEnter" />
+    v-model.trim="newDirName" :placeholder="$t('files.newFolderMessage')" @keydown.enter="handleEnter" />
     <button
       type="button"
-      v-else :disabled="destContainsSrc"
+      v-else
+      :disabled="destContainsSrc || isLoading"
       class="button button--flat"
       @click="performOperation"
       :aria-label="operation === 'move' ? $t('general.move') : $t('general.copy')"
@@ -63,7 +66,7 @@
       v-if="showNewDirInput"
       class="button button--flat"
       @click="createDirectory"
-      :disabled="!newDirName || !isDirNameValid"
+      :disabled="isLoading || !newDirName || !isDirNameValid"
     >
       {{ $t("general.create") }}
     </button>
@@ -75,7 +78,7 @@ import { mutations, state, getters } from "@/store";
 import FileList from "../files/FileList.vue";
 import { resourcesApi } from "@/api";
 import buttons from "@/utils/buttons";
-import * as upload from "@/utils/upload";
+import { checkConflict } from "@/utils/upload";
 import { url } from "@/utils";
 import { notify } from "@/notify";
 import {
@@ -144,8 +147,9 @@ export default {
       return this.destPath.startsWith(`${itemPath}/`) || this.destPath === itemPath;
     },
     canCreateFolder() {
-      const perms = getters.permissions();
-      return !!perms?.create;
+      const destSource =
+        this.destSource || this.localItems[0]?.fromSource || state.req?.source;
+      return getters.canCreateInSource(destSource);
     },
     isDirNameValid() {
       return this.validateDirName(this.newDirName);
@@ -273,6 +277,9 @@ export default {
     },
     performOperation: async function (event) {
       event.preventDefault();
+      if (this.isLoading) {
+        return;
+      }
       this.isLoading = true; // Show loading spinner
       try {
         // Ensure destination source is set
@@ -308,7 +315,7 @@ export default {
         } else {
           dstResp = await resourcesApi.fetchFiles(this.destSource, this.destPath);
         }
-        conflict = upload.checkConflict(itemsToProcess, dstResp.items);
+        conflict = checkConflict(itemsToProcess, dstResp.items);
         let overwrite = false;
         let rename = false;
         let result = null;
