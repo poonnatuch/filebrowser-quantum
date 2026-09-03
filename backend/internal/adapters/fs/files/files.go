@@ -671,8 +671,7 @@ func DeleteFiles(source, absPath string, isDir bool) error {
 		}
 
 		// Clear cache entries
-		indexing.RealPathCache.Delete(absPath)
-		indexing.IsDirCache.Delete(absPath + ":isdir")
+		index.InvalidateRealPath(indexPath)
 
 		// Remove metadata from index
 		deleteSuccess := index.DeleteMetadata(indexPath, isDir, isDir)
@@ -728,8 +727,7 @@ func RefreshIndex(source string, path string, isDir bool, recursive bool) error 
 			if !Exists(realPath) {
 				// Directory no longer exists, remove it from the index
 				// This clears both Directories and DirectoriesLedger maps
-				indexing.RealPathCache.Delete(realPath)
-				indexing.IsDirCache.Delete(realPath + ":isdir")
+				idx.InvalidateRealPath(path)
 				idx.DeleteMetadata(path, true, false)
 				return nil
 			}
@@ -807,6 +805,11 @@ func moveResourceImpl(isSrcDir bool, sourceIndex, destIndex, realsrc, realdst st
 	if err != nil {
 		return err
 	}
+
+	// Both ends changed identity: the source is gone and the destination may have
+	// been resolved and cached while it still held the file it just replaced.
+	srcIdx.InvalidateRealPath(srcIndexPath)
+	dstIdx.InvalidateRealPath(dstIdx.MakeIndexPath(realdst, isSrcDir).String())
 
 	// Handle SOURCE cleanup (treat as deletion)
 	// Run async to avoid blocking the HTTP response

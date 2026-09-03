@@ -126,7 +126,7 @@ func TestGetRealPathScoped_AllowsInScopeTarget(t *testing.T) {
 	}
 }
 
-func TestGetRealPathScoped_CacheKeyDoesNotCollideWithUnscoped(t *testing.T) {
+func TestGetRealPathScoped_IgnoresLegacyCacheKey(t *testing.T) {
 	sourceRoot, userScope := setupSymlinkEscapeFixture(t)
 	idx := symlinkTestIndex(sourceRoot)
 
@@ -140,7 +140,9 @@ func TestGetRealPathScoped_CacheKeyDoesNotCollideWithUnscoped(t *testing.T) {
 	}
 
 	// Legacy scoped cache keys used joinedPath + ":bound:" + bound, which could collide
-	// with an unscoped joinedPath when ":bound:" appeared in a path component.
+	// with an unscoped joinedPath when ":bound:" appeared in a path component. Entries
+	// are now keyed by path alone, so such a key must simply never be honoured; scope
+	// is enforced per lookup instead (TestGetRealPathScoped_CacheHitStillEnforcesScope).
 	legacyKey := filepath.Join(sourceRoot, "user1", "foo") + ":bound:" + "/user1"
 	RealPathCache.Set(legacyKey, insideSource)
 	IsDirCache.Set(legacyKey+":isdir", false)
@@ -174,5 +176,80 @@ func TestGetFileInfo_RejectsSymlinkEscapeWithBound(t *testing.T) {
 	})
 	if !errors.Is(err, liberrors.ErrPathEscapesScope) {
 		t.Fatalf("expected ErrPathEscapesScope from GetFileInfo, got %v", err)
+	}
+}
+
+// The resolved-path cache is keyed by path alone so a deletion can find the entry
+// to drop. Scope enforcement therefore has to run on every lookup including cache
+// hits: an unscoped resolve must not leave an entry a scoped caller can ride out
+// of its scope on.
+func TestGetRealPathScoped_CacheHitStillEnforcesScope(t *testing.T) {
+	sourceRoot, userScope := setupSymlinkEscapeFixture(t)
+	idx := symlinkTestIndex(sourceRoot)
+
+	insideSource := filepath.Join(sourceRoot, "secret-in-source.txt")
+	if err := os.WriteFile(insideSource, []byte("in source"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	userDir := filepath.Join(sourceRoot, "user1")
+	if err := os.Symlink(insideSource, filepath.Join(userDir, "in_source_link")); err != nil {
+		t.Fatal(err)
+	}
+
+	// Populate the cache as an unscoped caller, for whom the target is legitimate.
+	if _, _, err := idx.GetRealPath("/user1/in_source_link"); err != nil {
+		t.Fatalf("unscoped resolve should succeed: %v", err)
+	}
+
+	_, _, err := idx.GetRealPathScoped(userScope, "/user1/in_source_link")
+	if !errors.Is(err, liberrors.ErrPathEscapesScope) {
+		t.Fatalf("expected ErrPathEscapesScope on cache hit, got %v", err)
+	}
+}
+
+// Deleting or replacing a file has to drop its cached resolution. The invalidation
+// used to delete by bare absolute path while entries were stored under a composite
+// scope-bearing key, so it never matched anything and stale resolutions survived
+// for the full 48h TTL.
+func TestInvalidateRealPathDropsCachedResolution(t *testing.T) {
+	sourceRoot, _ := setupSymlinkEscapeFixture(t)
+	idx := symlinkTestIndex(sourceRoot)
+
+	userDir := filepath.Join(sourceRoot, "user1")
+	for _, name := range []string{"v1.txt", "v2.txt"} {
+		if err := os.WriteFile(filepath.Join(userDir, name), []byte(name), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link := filepath.Join(userDir, "current")
+	if err := os.Symlink("v1.txt", link); err != nil {
+		t.Fatal(err)
+	}
+
+	resolvedName := func() string {
+		t.Helper()
+		got, _, err := idx.GetRealPath("/user1/current")
+		if err != nil {
+			t.Fatalf("resolve: %v", err)
+		}
+		return filepath.Base(got)
+	}
+
+	// The first resolve is what populates the cache.
+	if got := resolvedName(); got != "v1.txt" {
+		t.Fatalf("first resolve = %q, want v1.txt", got)
+	}
+
+	// Replace what the path points at, the way delete-then-rename does.
+	if err := os.Remove(link); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("v2.txt", link); err != nil {
+		t.Fatal(err)
+	}
+	idx.InvalidateRealPath("/user1/current")
+
+	if got := resolvedName(); got != "v2.txt" {
+		t.Fatalf("resolve after invalidation = %q, want v2.txt", got)
 	}
 }

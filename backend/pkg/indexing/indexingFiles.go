@@ -23,6 +23,11 @@ import (
 var (
 	RealPathCache = cache.NewCache[string](48*time.Hour, 72*time.Hour)
 	IsDirCache    = cache.NewCache[bool](48*time.Hour, 72*time.Hour)
+	// containmentCache memoises "this resolved path sits inside this scope" verdicts,
+	// keyed by source root + scope + resolved path. It is kept separate from
+	// RealPathCache so resolutions stay addressable by path alone and can actually be
+	// dropped when the file at that path is deleted or replaced.
+	containmentCache = cache.NewCache[bool](48*time.Hour, 72*time.Hour)
 )
 
 // getDiskUsage returns the actual disk space used by a file in bytes
@@ -1055,20 +1060,20 @@ func (idx *Index) GetRealPathScoped(boundIndexPath string, relativePath ...strin
 }
 
 func (idx *Index) getRealPathInternal(boundIndexPath string, enforceScope bool, relativePath ...string) (string, bool, error) {
-	parts := make([]string, 0, len(relativePath)+1)
-	parts = append(parts, idx.Path)
-	for _, p := range relativePath {
-		parts = append(parts, utils.CleanIndexPathSegment(p))
+	joinedPath := idx.joinRealPath(relativePath...)
+	// The cache is keyed by path only, never by scope, so an invalidation knows the
+	// key to drop. Containment is therefore re-checked on every lookup rather than
+	// being implied by a scope-partitioned key -- see ensureContained.
+	containBound := "/"
+	if enforceScope {
+		containBound = boundIndexPath
 	}
-	joinedPath := filepath.Join(parts...)
-	bound := boundIndexPath
-	if enforceScope && bound == "" {
-		bound = "/"
-	}
-	cacheKey := fmt.Sprintf("realpath|scoped=%t|bound=%q|path=%q", enforceScope, bound, joinedPath)
-	isDir, _ := IsDirCache.Get(cacheKey + ":isdir")
-	cached, ok := RealPathCache.Get(cacheKey)
-	if ok && cached != "" {
+	cacheKey := realPathCacheKey(joinedPath)
+	if cached, ok := RealPathCache.Get(cacheKey); ok && cached != "" {
+		isDir, _ := IsDirCache.Get(cacheKey + ":isdir")
+		if err := idx.ensureContained(cached, containBound); err != nil {
+			return "", false, err
+		}
 		return cached, isDir, nil
 	}
 	absolutePath, err := filepath.Abs(joinedPath)
@@ -1079,16 +1084,52 @@ func (idx *Index) getRealPathInternal(boundIndexPath string, enforceScope bool, 
 	if err != nil {
 		return realPath, isDir, err
 	}
-	if enforceScope {
-		if err := idx.ensureResolvedContained(realPath, boundIndexPath); err != nil {
-			return "", false, err
-		}
-	} else if err := idx.ensureResolvedContained(realPath, "/"); err != nil {
+	if err := idx.ensureContained(realPath, containBound); err != nil {
 		return "", false, err
 	}
 	RealPathCache.Set(cacheKey, realPath)
 	IsDirCache.Set(cacheKey+":isdir", isDir)
 	return realPath, isDir, nil
+}
+
+// joinRealPath builds the pre-resolution filesystem path a lookup is cached under.
+// getRealPathInternal and InvalidateRealPath must agree on it, so it lives here.
+func (idx *Index) joinRealPath(relativePath ...string) string {
+	parts := make([]string, 0, len(relativePath)+1)
+	parts = append(parts, idx.Path)
+	for _, p := range relativePath {
+		parts = append(parts, utils.CleanIndexPathSegment(p))
+	}
+	return filepath.Join(parts...)
+}
+
+func realPathCacheKey(joinedPath string) string {
+	return "realpath|" + joinedPath
+}
+
+// InvalidateRealPath drops the cached symlink resolution for an index path. Call it
+// whenever the file there is deleted or replaced: entries otherwise survive for the
+// cache TTL and keep resolving to whatever the path used to point at.
+func (idx *Index) InvalidateRealPath(indexPath string) {
+	cacheKey := realPathCacheKey(idx.joinRealPath(indexPath))
+	RealPathCache.Delete(cacheKey)
+	IsDirCache.Delete(cacheKey + ":isdir")
+}
+
+// ensureContained is ensureResolvedContained with the verdict memoised. The check
+// walks symlinks for the source root, the scope root and the path itself, so it is
+// far too costly to repeat on every resolution -- but it must still run for a scope
+// that has not been verified before, even when the path resolution came from cache.
+func (idx *Index) ensureContained(realPath, boundIndexPath string) error {
+	cacheKey := fmt.Sprintf("contained|root=%q|bound=%q|path=%q", idx.Path, boundIndexPath, realPath)
+	if allowed, found := containmentCache.Get(cacheKey); found && allowed {
+		return nil
+	}
+	if err := idx.ensureResolvedContained(realPath, boundIndexPath); err != nil {
+		return err
+	}
+	containmentCache.Set(cacheKey, true)
+	return nil
 }
 
 func (idx *Index) RefreshFileInfo(opts utils.FileOptions) error {

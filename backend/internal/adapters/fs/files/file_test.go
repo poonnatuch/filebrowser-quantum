@@ -298,8 +298,8 @@ func TestSortItems(t *testing.T) {
 	}
 }
 
-// TestDeleteFilesCacheClearing was removed because cache clearing is not performed
-// per design decision - RealPathCache is auxiliary and doesn't need clearing
+// DeleteFiles clears the resolved-path cache; the invalidation itself is covered by
+// indexing.TestInvalidateRealPathDropsCachedResolution.
 
 func TestOverrideDirectoryToFile(t *testing.T) {
 	// Use a temporary directory for cache to avoid creating directories in the source tree
