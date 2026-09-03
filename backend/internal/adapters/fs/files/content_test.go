@@ -11,21 +11,18 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Regression: an ASCII-heavy PDF passes utils.IsTextFile's byte heuristic, but
-// processContent must NOT return its bytes as text content -- otherwise the
-// frontend opens it in the text editor instead of the PDF viewer (#pdf-as-text).
+// Regression: processContent must NOT return a PDF's bytes as text content --
+// otherwise the frontend opens it in the text editor instead of the PDF viewer
+// (#pdf-as-text). This originally caught ASCII-heavy PDFs slipping through
+// utils.IsTextFile's byte heuristic; upstream v2.0.3 started rejecting PDFs in
+// IsTextFile too, so the type guard in processContent is now the second line of
+// defence rather than the only one.
 func TestProcessContent_PDFDoesNotReturnTextContent(t *testing.T) {
 	pdfBody := "%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n" +
 		"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n" +
 		"trailer\n<< /Root 1 0 R >>\n%%EOF\n"
 	pdfFile := filepath.Join(t.TempDir(), "doc.pdf")
 	require.NoError(t, os.WriteFile(pdfFile, []byte(pdfBody), 0o644))
-
-	// Precondition: the byte heuristic really does misclassify this PDF as text,
-	// so without the type guard its raw bytes would be returned as content.
-	isText, err := utils.IsTextFile(pdfFile)
-	require.NoError(t, err)
-	require.True(t, isText, "precondition: ASCII-heavy PDF sniffs as text")
 
 	pdfInfo := &iteminfo.ExtendedFileInfo{
 		FileInfo: iteminfo.FileInfo{ItemInfo: iteminfo.ItemInfo{
