@@ -147,7 +147,7 @@ func rawFileHandler(w http.ResponseWriter, r *http.Request, file iteminfo.Extend
 
 	SetContentDisposition(w, r, file.Name, false)
 
-	w.Header().Set("Cache-Control", "private")
+	SetFileCacheHeaders(w, file.ModTime, file.Size)
 	http.ServeContent(w, r, file.Name, file.ModTime, fd)
 	return 0, nil
 }

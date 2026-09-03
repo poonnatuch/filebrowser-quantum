@@ -940,7 +940,7 @@ export function getOpenFileURL(source, path, shareInfo = null) {
 }
 
 // GET /api/resources/view — inline non-media bytes via viewToken (not download-metered).
-export function getRawViewURL(source, path, viewToken) {
+export function getRawViewURL(source, path, viewToken, modified) {
   if (!source || source === undefined || source === null) {
     throw new Error('no source provided')
   }
@@ -953,6 +953,7 @@ export function getRawViewURL(source, path, viewToken) {
       file: path,
       viewToken: viewToken,
       sessionId: state.sessionId,
+      ...(modified && { key: Date.parse(modified) }), // bust the cache when the file is replaced
     }
     const apiPath = getApiPath('resources/view', params)
     return window.origin + apiPath
@@ -963,7 +964,7 @@ export function getRawViewURL(source, path, viewToken) {
 }
 
 // GET /public/api/resources/view
-export function getRawViewURLPublic(share, files, viewToken) {
+export function getRawViewURLPublic(share, files, viewToken, modified) {
   if (!viewToken) {
     throw new Error('view token required')
   }
@@ -974,6 +975,7 @@ export function getRawViewURLPublic(share, files, viewToken) {
     token: share.token,
     viewToken: viewToken,
     sessionId: state.sessionId,
+    ...(modified && { key: Date.parse(modified) }), // bust the cache when the file is replaced
   }
   const apiPath = getPublicApiPath('resources/view', params)
   return window.origin + apiPath
@@ -982,20 +984,20 @@ export function getRawViewURLPublic(share, files, viewToken) {
 /**
  * URL for inline viewing. Routes audio/video to /media/stream and other files to /resources/view.
  */
-export function getViewURL(source, path, viewToken, shareInfo = null, allowDownloadFallback = false, mimeOrName = '') {
+export function getViewURL(source, path, viewToken, shareInfo = null, allowDownloadFallback = false, mimeOrName = '', modified = '') {
   const typeHint = mimeOrName || path
 
   if (viewToken) {
     if (isMediaFile(typeHint)) {
       if (shareInfo) {
-        return getStreamURLPublic(shareInfo, [path], viewToken)
+        return getStreamURLPublic(shareInfo, [path], viewToken, modified)
       }
-      return getStreamURL(source, path, viewToken)
+      return getStreamURL(source, path, viewToken, modified)
     }
     if (shareInfo) {
-      return getRawViewURLPublic(shareInfo, [path], viewToken)
+      return getRawViewURLPublic(shareInfo, [path], viewToken, modified)
     }
-    return getRawViewURL(source, path, viewToken)
+    return getRawViewURL(source, path, viewToken, modified)
   }
   if (!allowDownloadFallback) {
     return null
@@ -1003,10 +1005,10 @@ export function getViewURL(source, path, viewToken, shareInfo = null, allowDownl
   if (shareInfo) {
     return getDownloadURLPublic(shareInfo, [path], true)
   }
-  return getDownloadURL(source, path, true)
+  return getDownloadURL(source, path, true, false, modified)
 }
 
-export function getDownloadURL(source, path, inline, useExternal) {
+export function getDownloadURL(source, path, inline, useExternal, modified) {
   if (!source || source === undefined || source === null) {
     throw new Error('no source provided')
   }
@@ -1014,7 +1016,8 @@ export function getDownloadURL(source, path, inline, useExternal) {
     const params = {
       source: source,
       file: path,
-      ...(inline && { inline: 'true' })
+      ...(inline && { inline: 'true' }),
+      ...(modified && { key: Date.parse(modified) }), // bust the cache when the file is replaced
     }
     const apiPath = getApiPath('resources/download', params)
     if (globalVars.externalUrl && useExternal) {

@@ -103,6 +103,7 @@ export default defineComponent({
             },
             false,
             state.req.type || state.req.name,
+            state.req.modified,
           )
         : resourcesApi.getViewURL(
             state.req.source,
@@ -111,6 +112,7 @@ export default defineComponent({
             null,
             false,
             state.req.type || state.req.name,
+            state.req.modified,
           );
 
       // 2. Initialize the EPUB book

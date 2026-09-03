@@ -260,6 +260,20 @@ func SetContentDisposition(w http.ResponseWriter, r *http.Request, fileName stri
 	w.Header().Set("Content-Disposition", fmt.Sprintf("%s; filename=%q; filename*=utf-8''%s", dispositionType, asciiFileName, encodedFileName))
 }
 
+// SetFileCacheHeaders makes served file bytes revalidate before every reuse.
+// A bare "private" response carries no expiry, so browsers fall back to
+// heuristic freshness (RFC 9111 4.2.2, ~10% of the file's age) and keep serving
+// the previous file for days after that path is replaced with new content.
+// The strong ETag identifies the bytes by mtime+size, so a replacement is
+// detected even when its mtime is not newer than the cached copy's -- which
+// Last-Modified alone would answer with a 304. http.ServeContent handles the
+// resulting If-None-Match/If-Range requests, so unchanged files still cost only
+// a 304 rather than a re-download.
+func SetFileCacheHeaders(w http.ResponseWriter, modTime time.Time, size int64) {
+	w.Header().Set("Cache-Control", "private, no-cache")
+	w.Header().Set("Etag", fmt.Sprintf(`"%x-%x"`, modTime.UnixNano(), size))
+}
+
 func IsOnlyOfficeCompatibleFile(fileName string) bool {
 	return iteminfo.IsOnlyOffice(fileName)
 }

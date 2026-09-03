@@ -374,7 +374,7 @@ func capStreamByteRange(start, end int64) (int64, int64) {
 func setStreamResponseHeaders(w http.ResponseWriter, r *http.Request, displayFileName string, size int64) {
 	SetContentDisposition(w, r, displayFileName, true)
 	w.Header().Set("Accept-Ranges", "bytes")
-	w.Header().Set("Cache-Control", "private")
+	w.Header().Set("Cache-Control", "private, no-cache")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	if contentType := mime.TypeByExtension(strings.ToLower(filepathExt(displayFileName))); contentType != "" {
 		w.Header().Set("Content-Type", contentType)
@@ -495,7 +495,7 @@ func ServeSingleFile(w http.ResponseWriter, r *http.Request, d *Context, source 
 	}
 
 	SetContentDisposition(w, r, displayFileName, opts.ForceInline)
-	w.Header().Set("Cache-Control", "private")
+	SetFileCacheHeaders(w, fileInfo.ModTime(), fileInfo.Size())
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 
 	var reader io.ReadSeeker = fd

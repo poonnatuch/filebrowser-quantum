@@ -801,3 +801,47 @@ func TestViewTokenHandlerExtendsExistingToken(t *testing.T) {
 		t.Fatalf("expected extended expiry, before=%d after=%d", almostExpired, grantAfter.ExpiresAt)
 	}
 }
+
+// Replacing a file at an existing path must not keep serving the previous
+// bytes. Before the cache headers were tightened, file responses carried a bare
+// "private" Cache-Control, so browsers applied heuristic freshness and reused
+// the old file for days: upload new.pdf, delete old.pdf, rename new.pdf to
+// old.pdf, and opening old.pdf still showed the deleted file.
+func TestSetFileCacheHeadersRevalidatesReplacedFile(t *testing.T) {
+	cachedModTime := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	// A replacement can carry an older mtime than the copy already cached, which
+	// Last-Modified alone answers with a 304.
+	replacedModTime := cachedModTime.Add(-time.Hour)
+
+	serve := func(modTime time.Time, body, ifNoneMatch string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, "/api/resources/view?file=/old.pdf", nil)
+		if ifNoneMatch != "" {
+			req.Header.Set("If-None-Match", ifNoneMatch)
+		}
+		rec := httptest.NewRecorder()
+		SetFileCacheHeaders(rec, modTime, int64(len(body)))
+		http.ServeContent(rec, req, "old.pdf", modTime, strings.NewReader(body))
+		return rec
+	}
+
+	cached := serve(cachedModTime, "old contents", "")
+	if got := cached.Header().Get("Cache-Control"); got != "private, no-cache" {
+		t.Fatalf("Cache-Control = %q, want %q", got, "private, no-cache")
+	}
+	etag := cached.Header().Get("Etag")
+	if etag == "" {
+		t.Fatal("no ETag set: responses fall back to heuristic freshness")
+	}
+
+	if got := serve(cachedModTime, "old contents", etag).Code; got != http.StatusNotModified {
+		t.Fatalf("unchanged file: status = %d, want %d", got, http.StatusNotModified)
+	}
+
+	replaced := serve(replacedModTime, "new contents", etag)
+	if replaced.Code != http.StatusOK {
+		t.Fatalf("replaced file: status = %d, want %d", replaced.Code, http.StatusOK)
+	}
+	if got := replaced.Body.String(); got != "new contents" {
+		t.Fatalf("replaced file: body = %q, want %q", got, "new contents")
+	}
+}

@@ -1016,9 +1016,10 @@ export const mutations = {
         },
         false,
         typeHint,
+        item.modified,
       );
     }
-    return resourcesApi.getViewURL(item.source, item.path, viewToken, null, false, typeHint);
+    return resourcesApi.getViewURL(item.source, item.path, viewToken, null, false, typeHint, item.modified);
   },
   setNavigationShow: (show) => {
     if (state.navigation.show === show) {

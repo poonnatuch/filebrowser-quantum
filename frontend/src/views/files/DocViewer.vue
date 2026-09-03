@@ -179,6 +179,7 @@ export default defineComponent({
               },
               false,
               state.req.type || state.req.name,
+              state.req.modified,
             )
           : resourcesApi.getViewURL(
               state.req.source,
@@ -187,6 +188,7 @@ export default defineComponent({
               null,
               false,
               state.req.type || state.req.name,
+              state.req.modified,
             );
 
         if (!downloadUrl) {
@@ -214,6 +216,7 @@ export default defineComponent({
                   },
                   false,
                   state.req.type || state.req.name,
+                  state.req.modified,
                 )
               : resourcesApi.getViewURL(
                   state.req.source,
@@ -222,6 +225,7 @@ export default defineComponent({
                   null,
                   false,
                   state.req.type || state.req.name,
+                  state.req.modified,
                 );
             if (retryUrl) {
               response = await fetch(retryUrl);

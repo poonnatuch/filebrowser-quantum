@@ -32,7 +32,7 @@ function buildDownloadUrl(item) {
     return resourcesApi.getDownloadURLPublic(state.shareInfo, [item.path], false);
   }
   const source = item.source || state.req?.source;
-  return resourcesApi.getDownloadURL(source, item.path, false, false);
+  return resourcesApi.getDownloadURL(source, item.path, false, false, item.modified);
 }
 
 /**

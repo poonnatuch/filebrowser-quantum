@@ -148,7 +148,7 @@ export async function getDirectoryMetadataMap(path, opts = {}) {
 }
 
 // GET /api/media/stream — audio/video bytes via viewToken (range-based, not download-metered).
-export function getStreamURL(source, path, viewToken) {
+export function getStreamURL(source, path, viewToken, modified) {
   if (!source || source === undefined || source === null) {
     throw new Error('no source provided')
   }
@@ -161,6 +161,7 @@ export function getStreamURL(source, path, viewToken) {
       file: path,
       viewToken: viewToken,
       sessionId: state.sessionId,
+      ...(modified && { key: Date.parse(modified) }), // bust the cache when the file is replaced
     }
     const apiPath = getApiPath('media/stream', params)
     return window.origin + apiPath
@@ -171,7 +172,7 @@ export function getStreamURL(source, path, viewToken) {
 }
 
 // GET /public/api/media/stream
-export function getStreamURLPublic(share, files, viewToken) {
+export function getStreamURLPublic(share, files, viewToken, modified) {
   if (!viewToken) {
     throw new Error('view token required')
   }
@@ -182,6 +183,7 @@ export function getStreamURLPublic(share, files, viewToken) {
     token: share.token,
     viewToken: viewToken,
     sessionId: state.sessionId,
+    ...(modified && { key: Date.parse(modified) }), // bust the cache when the file is replaced
   }
   const apiPath = getPublicApiPath('media/stream', params)
   return window.origin + apiPath

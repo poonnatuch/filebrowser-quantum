@@ -187,9 +187,10 @@ export default {
             },
             false,
             typeHint,
+            state.req.modified,
           );
         }
-        return resourcesApi.getViewURL(state.req.source, state.req.path, viewToken, null, false, typeHint);
+        return resourcesApi.getViewURL(state.req.source, state.req.path, viewToken, null, false, typeHint, state.req.modified);
       }
 
       const getRawPreview = isRawImageMimeType(state.req.type);
@@ -219,9 +220,10 @@ export default {
           },
           false,
           typeHint,
+          state.req.modified,
         );
       }
-      return resourcesApi.getViewURL(state.req.source, state.req.path, viewToken, null, false, typeHint);
+      return resourcesApi.getViewURL(state.req.source, state.req.path, viewToken, null, false, typeHint, state.req.modified);
     },
     isDarkMode() {
       return getters.isDarkMode();
@@ -237,7 +239,7 @@ export default {
           [state.req.path],
         );
       }
-      return resourcesApi.getDownloadURL(state.req.source, state.req.path);
+      return resourcesApi.getDownloadURL(state.req.source, state.req.path, false, false, state.req.modified);
     },
     openFileUrl() {
       if (getters.isShare()) {
@@ -596,11 +598,12 @@ export default {
               },
               false,
               typeHint,
+              item.modified,
             )
           : resourcesApi.getPreviewURLPublic(item.path);
       }
       return this.fullSize
-        ? resourcesApi.getViewURL(state.req.source, item.path, viewToken, null, false, typeHint)
+        ? resourcesApi.getViewURL(state.req.source, item.path, viewToken, null, false, typeHint, item.modified)
         : resourcesApi.getPreviewURL(
             state.req.source,
             item.path,
