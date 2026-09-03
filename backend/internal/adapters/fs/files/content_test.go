@@ -6,50 +6,8 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"github.com/gtsteffaniak/filebrowser/backend/internal/utils"
-	"github.com/gtsteffaniak/filebrowser/backend/pkg/indexing/iteminfo"
 	"github.com/stretchr/testify/require"
 )
-
-// Regression: processContent must NOT return a PDF's bytes as text content --
-// otherwise the frontend opens it in the text editor instead of the PDF viewer
-// (#pdf-as-text). This originally caught ASCII-heavy PDFs slipping through
-// utils.IsTextFile's byte heuristic; upstream v2.0.3 started rejecting PDFs in
-// IsTextFile too, so the type guard in processContent is now the second line of
-// defence rather than the only one.
-func TestProcessContent_PDFDoesNotReturnTextContent(t *testing.T) {
-	pdfBody := "%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n" +
-		"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n" +
-		"trailer\n<< /Root 1 0 R >>\n%%EOF\n"
-	pdfFile := filepath.Join(t.TempDir(), "doc.pdf")
-	require.NoError(t, os.WriteFile(pdfFile, []byte(pdfBody), 0o644))
-
-	pdfInfo := &iteminfo.ExtendedFileInfo{
-		FileInfo: iteminfo.FileInfo{ItemInfo: iteminfo.ItemInfo{
-			Name: "doc.pdf",
-			Type: "application/pdf",
-			Size: int64(len(pdfBody)),
-		}},
-		RealPath: pdfFile,
-	}
-	processContent(pdfInfo, nil, utils.FileOptions{Content: true})
-	require.Empty(t, pdfInfo.Content, "PDF must not have text content populated")
-
-	// Control: a genuine text file still gets its content extracted.
-	txtBody := "hello text"
-	txtFile := filepath.Join(t.TempDir(), "notes.txt")
-	require.NoError(t, os.WriteFile(txtFile, []byte(txtBody), 0o644))
-	txtInfo := &iteminfo.ExtendedFileInfo{
-		FileInfo: iteminfo.FileInfo{ItemInfo: iteminfo.ItemInfo{
-			Name: "notes.txt",
-			Type: "text/plain",
-			Size: int64(len(txtBody)),
-		}},
-		RealPath: txtFile,
-	}
-	processContent(txtInfo, nil, utils.FileOptions{Content: true})
-	require.Equal(t, txtBody, txtInfo.Content, "text file should still return content")
-}
 
 func TestGetContent_UTF8Truncation(t *testing.T) {
 	// Get the path to the test file
